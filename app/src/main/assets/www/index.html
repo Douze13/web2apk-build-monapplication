@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capture → CSV des partants (Plat & Trot)</title>
+<style>
+  :root{--bg:#0b1220;--card:#111a2e;--line:#22304d;--txt:#e6ecf7;--mut:#8fa0bf;--gold:#f2ba49;--green:#1d9a6c;--red:#e5484d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{padding:16px 18px;border-bottom:1px solid var(--line)}
+  h1{margin:0;font-size:20px} h1 span{color:var(--gold)}
+  header p{margin:2px 0 0;color:var(--mut);font-size:13px}
+  main{max-width:1250px;margin:0 auto;padding:16px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card h2{margin:0 0 10px;font-size:16px;display:flex;align-items:center;gap:8px}
+  .n{background:var(--gold);color:#111;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:800}
+  #drop{border:2px dashed var(--line);border-radius:12px;padding:22px;text-align:center;cursor:pointer;color:var(--mut)}
+  #drop.over{border-color:var(--gold);background:#f2ba4914}
+  #preview{max-width:100%;max-height:260px;border-radius:8px;display:none;margin:10px auto 0}
+  button,select{font:inherit;font-weight:700;border:1px solid var(--line);background:#1a2745;color:var(--txt);padding:10px 14px;border-radius:10px;cursor:pointer}
+  button:hover{filter:brightness(1.15)} button:disabled{opacity:.45;cursor:not-allowed}
+  .gold{background:var(--gold);color:#111;border-color:var(--gold)}
+  .green{background:var(--green);border-color:var(--green)}
+  .red{color:#ff8b8f}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+  .pill{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:#1d9a6c26;color:#5fd8a6;border:1px solid #1d9a6c66}
+  progress{width:100%;height:10px;display:none;margin-top:12px}
+  #status{color:var(--mut);font-size:13px;min-height:18px}
+  textarea{width:100%;min-height:110px;background:#0b1220;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;font:13px ui-monospace,Consolas,monospace}
+  details summary{cursor:pointer;color:var(--mut);font-size:13px;margin-top:10px}
+  .wrap{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;min-width:1250px}
+  th{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+  td{padding:3px 3px;border-bottom:1px solid #182340}
+  td input[type=text]{width:100%;background:#0b1220;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit;font-size:13px}
+  td input.s{width:62px} td input.m{width:96px} td input.l{min-width:125px} td input.xl{min-width:300px}
+  tr.nr input[type=text]{opacity:.45;text-decoration:line-through}
+  .warn{background:#f2ba4918;border:1px solid #f2ba4955;color:#f6d28a;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Capture <span>→ CSV</span> des partants</h1>
+  <p>Plat et Trot attelé • Sans clé API : la lecture de l’image se fait dans votre navigateur (OCR). Vérifiez toujours le tableau avant d’exporter.</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2><span class="n">1</span> Importer la capture d’écran</h2>
+    <div class="row" style="margin-top:0;margin-bottom:10px">
+      <label for="disc" style="color:var(--mut);font-size:13px">Discipline :</label>
+      <select id="disc">
+        <option value="auto">Détection automatique</option>
+        <option value="plat">Galop / Plat</option>
+        <option value="trot">Trot attelé</option>
+      </select>
+      <span id="detected" class="pill hide"></span>
+    </div>
+    <div id="drop">Touchez ici ou glissez-déposez la capture des partants (PNG / JPG / WEBP)
+      <input id="file" type="file" accept="image/*" hidden>
+      <img id="preview" alt="Aperçu">
+    </div>
+    <div class="row">
+      <button id="btnRead" class="gold" disabled>Lire la capture</button>
+      <span id="status"></span>
+    </div>
+    <progress id="bar" max="1" value="0"></progress>
+
+    <details>
+      <summary>Option : coller le texte du tableau (copié depuis le site) à la place de l’image</summary>
+      <p style="color:var(--mut);font-size:13px;margin:8px 0">Sélectionnez le tableau sur le site (avec la ligne de titres), copiez-le, puis collez-le ici. C’est plus fiable que l’OCR.</p>
+      <textarea id="paste" placeholder="N°&#9;Cheval&#9;SA&#9;…&#10;1&#9;Double Up&#9;H4&#9;…"></textarea>
+      <div class="row"><button id="btnPaste">Analyser le texte collé</button></div>
+    </details>
+    <details>
+      <summary>Texte brut lu par l’OCR (pour diagnostic)</summary>
+      <textarea id="raw" readonly placeholder="Le texte lu apparaîtra ici."></textarea>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2><span class="n">2</span> Vérifier et corriger le tableau</h2>
+    <div class="row" style="margin-top:0">
+      <button id="btnAdd">+ Ajouter un partant</button>
+      <button id="btnClear" class="red">Vider</button>
+      <span id="count" style="color:var(--mut);font-size:13px"></span>
+    </div>
+    <div id="warn" class="warn hide"></div>
+    <div class="wrap" style="margin-top:10px">
+      <table>
+        <thead id="thead"></thead>
+        <tbody id="body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2><span class="n">3</span> Exporter</h2>
+    <p style="color:var(--mut);font-size:13px;margin:0 0 4px">Le CSV est au format de TurfAI Pro (selon la discipline) : à importer avec « Importer CSV ».</p>
+    <div class="row">
+      <button id="btnCsv" class="green">Télécharger le CSV</button>
+      <button id="btnCopy">Copier le CSV</button>
+    </div>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js"></script>
+<script>
+/*PARSE-START*/
+const SCHEMA = {
+  plat:{ keys:['num','name','draw','sexAge','weight','jockey','trainer','form','value','oddsPmu','oddsGb'],
+         file:'turfai-partants-plat.csv', label:'Galop / Plat' },
+  trot:{ keys:['num','name','shoeing','distance','sexAge','record','earnings','driver','trainer','form','oddsPmu','oddsGb'],
+         file:'turfai-partants-trot.csv', label:'Trot attelé' }
+};
+const LABELS = {num:'N°',name:'Cheval',draw:'Corde',sexAge:'Sexe/âge',weight:'Poids',jockey:'Jockey',trainer:'Entraîneur',form:'Musique',
+  value:'Valeur',oddsPmu:'Cote PMU',oddsGb:'Cote GB',shoeing:'Ferrure',distance:'Distance',record:'Record',earnings:'Gains (€)',driver:'Driver'};
+
+function normW(t){ return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,''); }
+function median(a){ if(!a.length) return 0; const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; }
+function num(v){ return String(v==null?'':v).replace(',','.').replace(/[^\d.]/g,''); }
+
+function cleanName(s){
+  return String(s).replace(/\((?:IR|FR|GB|USA|GER|IRE|SWE|NOR|ITA|BEL)\)/gi,' ')
+          .replace(/[^\p{L}\p{N}'’.\- ]/gu,' ').replace(/\s+/g,' ').trim();
+}
+function fixInitials(s){
+  s = String(s).replace(/[_|]/g,' ').replace(/^\d+(?=[A-Z])/,'').replace(/\s+/g,' ').trim();
+  s = s.replace(/(^|\s)([A-Z]{1,3})(?=\s+[A-Z][a-zà-ÿ])/g,(m,a,b)=>a+b.split('').join('.')+'.');   // initiales sans points
+  s = s.replace(/(\b[A-Z]\.)\s?l(?=[a-z]{3,})/g,'$1 I');                                          // « M. lonescu »
+  return s.replace(/\b([A-Z][a-z]?\.)(?=[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’-]+)/g,'$1 ')
+    .replace(/(\w)\(/g,'$1 (').replace(/\)(\w)/g,') $1')
+    .replace(/\s*\([^)]*$/,'').replace(/\s+\./g,'.').replace(/\s+/g,' ').trim();
+}
+const PARTICLES = ['de','du','la','le','les','des','et','au','aux','en','sur','of','the','von','van','el','al','di','da'];
+function fixValue(v){ v=num(v); return /^\d{3}$/.test(v) ? v.slice(0,2)+'.'+v.slice(2) : v; }
+function fixSexAge(s){
+  const m = String(s).match(/([HMF])(\d{1,2})/i); if(!m) return String(s).toUpperCase();
+  let a = m[2]; if(a.length===2 && +a>14) a = a[0];
+  return m[1].toUpperCase()+a;
+}
+const SHOE = /^[DP][A4P](?:\/[DP][A4P])?$/;
+function normShoe(s){
+  const t = String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/^[0O](?=[4AP])/,'D');
+  if(!t) return 'Ferré';
+  if(t.includes('D4') || (t.includes('DA') && t.includes('DP'))) return 'D4';
+  if(t.includes('DA')) return 'DA';
+  if(t.includes('DP')) return 'DP';
+  return 'Ferré';                                   // P4, PP, PA… : protégé / ferré
+}
+function normRecord(s){
+  const raw = String(s||'').trim();
+  if(!raw) return '';
+  const d = raw.replace(/[lI|]/g,'1').replace(/\D/g,'');
+  if(d.length===4) return d[0]+"'"+d.slice(1,3)+'"'+d[3];
+  if(d.length===5) return d[0]+"'"+d.slice(2,4)+'"'+d[4];        // apostrophe lue comme un chiffre
+  return raw;
+}
+
+const CONF = {Z:'7',z:'7',S:'5',s:'5','$':'5',O:'0',o:'0',Q:'0',B:'8',b:'6',G:'6',g:'9',I:'1',i:'1',J:'1',l:'1','|':'1'};
+function formFromWords(txt, disc){
+  const L = disc==='trot' ? 'am' : 'pshcm';
+  const Lre = '['+L+L.toUpperCase()+']';
+  let t = String(txt).replace(/\(\d+\)/g,' ');
+  if(disc!=='trot'){
+    t = t.replace(/([0-9ZzSsOoQBbGgIiJl|$]{1,2})R(?![A-Za-z])/g,'$1p');          // « ZR » lu à la place de « 7p »
+    t = t.replace(/(\d)n(?![A-Za-z])/g,'$1p');                                // « 14n » → « 14p »
+  }
+  t = t.replace(new RegExp('[ZzSsOoQBbGgIiJl|$]+(?='+Lre+'(?![A-Za-z]))','g'), m=>[...m].map(c=>CONF[c]||c).join(''));
+  const m = t.match(new RegExp('(?:\\d{1,2}|[DATRdatr])'+Lre,'g')) || [];
+  return m.map(x=>/^\d/.test(x) ? x.toLowerCase() : x[0].toUpperCase()+x.slice(1).toLowerCase()).join('');
+}
+
+function headerField(n){
+  if(!n) return null;
+  if(/^dernier|^perf|^musique|^mus$/.test(n)) return 'form';
+  if(/^entra/.test(n)) return 'trainer';
+  if(/^(jock|driver|drive|pilot)/.test(n)) return 'jockey';
+  if(/^(cheval|chevai|chevl)/.test(n)) return 'name';
+  if(/^poid/.test(n)) return 'weight';
+  if(/^gain/.test(n)) return 'earnings';
+  if(/^(vh|vn|wh|valeur)$/.test(n)) return 'value';
+  if(/^(sa|5a|sexe|sage)/.test(n)) return 'sexAge';
+  if(/^(c|cc|co|corde)$/.test(n)) return 'draw';
+  if(/^dist/.test(n)) return 'distance';
+  if(/^(def|defer|ferr|fer$|fe$)/.test(n)) return 'shoeing';
+  if(/^(red|rk|rec)/.test(n)) return 'record';
+  if(/^(cote|rapport|rapp)/.test(n)) return 'odds';
+  if(/^(n|no|numero)$/.test(n)) return 'num';
+  return null;
+}
+const STEMS = [
+  ['form',/dern(?!ie?r?s?$)|rnier|nieres|perf|musiq/], ['trainer',/entra|ntrai|aineur/], ['jockey',/jocke|driver|drive/],
+  ['name',/cheval/], ['weight',/poid/], ['earnings',/gain/], ['distance',/dist/], ['shoeing',/def|ferr/],
+  ['record',/redkm|record|reduc/], ['value',/valeur/], ['odds',/cote/]
+];
+function stemScan(w){                       // titre abîmé par l'OCR : on cherche des morceaux de mots connus
+  const out = [], n = w.n;
+  for(const [f,re] of STEMS){
+    const m = re.exec(n);
+    if(m) out.push({f, x0: w.x0 + Math.max(0, m.index-1)/Math.max(1,n.length)*(w.x1-w.x0), txt:n});
+  }
+  return out;
+}
+function detectDisc(fields, driverHeader){
+  const trot = ['distance','shoeing','record'].some(k=>fields.includes(k)) || driverHeader;
+  const plat = ['weight','draw','value'].some(k=>fields.includes(k));
+  if(trot && !plat) return 'trot';
+  if(plat && !trot) return 'plat';
+  return trot ? 'trot' : 'plat';
+}
+
+function buildRow(f, disc, prev){
+  const n = String(f.num||'').match(/\d{1,2}/);
+  const base = {
+    num: (n && Number(n[0])>prev) ? n[0] : String(prev+1),
+    name: cleanName(f.name||''),
+    sexAge: fixSexAge(String(f.sexAge||'').replace(/\s/g,'')),
+    trainer: fixInitials(f.trainer||''),
+    form: formFromWords(f.form||'', disc),
+    oddsPmu: f.odds ? num(f.odds) : '', oddsGb:'', nonRunner:false
+  };
+  if(disc==='trot') return {...base, shoeing:normShoe(f.shoeing), distance:String(f.distance||'').replace(/\D/g,''),
+    record:normRecord(f.record), earnings:String(f.earnings||'').replace(/\D/g,''), driver:fixInitials(f.jockey||'')};
+  return {...base, draw:String(f.draw||'').replace(/\D/g,''), weight:num(f.weight||''),
+    jockey:fixInitials(f.jockey||''), value:fixValue(f.value||'')};
+}
+
+/* ---- lecture par colonnes à partir de la position des mots (OCR) ---- */
+function parseWords(words, forced){
+  const W = words.filter(w=>w.t && w.t.trim()).map(w=>({...w, n:normW(w.t), h:w.y1-w.y0}));
+  const chev = W.filter(w=>/^(cheval|chevai|chevl)$/.test(w.n)).sort((a,b)=>a.y0-b.y0)[0];
+  if(!chev) return null;
+  const band = W.filter(w=>Math.abs(w.y0-chev.y0) < 1.6*chev.h && /[A-Za-z0-9°]/.test(w.t)).sort((a,b)=>a.x0-b.x0);
+  const groups = [];
+  for(const w of band){                                   // « Dernières perf. », « Réd. km » : mots voisins regroupés
+    const g = groups[groups.length-1];
+    if(g && w.x0-g.x1 < 0.9*chev.h){ g.words.push(w); g.x1 = w.x1; } else groups.push({words:[w], x0:w.x0, x1:w.x1});
+  }
+  const cols = [], seen = new Set();
+  let driverHeader = false;
+  const add = (f, x0, txt)=>{
+    if(f && !seen.has(f)){ seen.add(f); cols.push({f, x0, left:x0}); if(f==='jockey' && /^drive/.test(txt)) driverHeader = true; }
+  };
+  for(const g of groups){
+    const joined = g.words.map(w=>w.n).join('');
+    const fj = headerField(joined);
+    if(fj) add(fj, g.x0, joined);
+    for(const w of g.words){ const ff = headerField(w.n); if(ff && ff!==fj) add(ff, w.x0, w.n); }
+  }
+  for(const g of groups) for(const w of g.words) for(const h of stemScan(w)) add(h.f, h.x0, h.txt);   // 2e passe : titres abîmés
+  if(cols.length<4 || !seen.has('name')) return null;
+  const m = Math.max(12, chev.h);
+  cols.forEach(c=>c.left = c.x0 - m);
+  const disc = forced || detectDisc([...seen], driverHeader);
+  cols.sort((a,b)=>a.x0-b.x0);
+  if(disc==='plat' && !seen.has('draw') && seen.has('sexAge') && seen.has('weight')){      // colonne « C. » non lue
+    const sa = cols.find(c=>c.f==='sexAge'), p = cols.find(c=>c.f==='weight');
+    cols.push({f:'draw', x0:0, left: sa.x0 + 0.35*(p.x0-sa.x0)}); cols.sort((a,b)=>a.left-b.left);
+  }
+  const FT = disc==='trot' ? /^([0-9lIi|]{1,2}|[DATR])[am]$/ : /^([0-9lIi|]{1,2}|[DATR])[pshcm]$/;
+  const ftX = W.filter(w=>w.y0 > chev.y1 && FT.test(w.t.trim()) && w.x0 > chev.x0).map(w=>w.x0).sort((a,b)=>a-b);
+  if(ftX.length>=4){
+    const dataLeft = ftX[Math.floor(ftX.length*0.1)] - 0.5*m;
+    const fc = cols.find(c=>c.f==='form');
+    if(fc){ if(dataLeft < fc.left) fc.left = dataLeft; }
+    else { cols.push({f:'form', x0:dataLeft+m, left:dataLeft}); cols.sort((a,b)=>a.x0-b.x0); }
+  }
+  const dataCols = cols.filter(c=>c.f!=='num');
+  const nameCol = dataCols.find(c=>c.f==='name');
+  const afterName = dataCols[dataCols.indexOf(nameCol)+1];
+  const nameEnd = afterName ? nameCol.x0 + 0.7*(afterName.x0-nameCol.x0) : Infinity;
+  const colOf = w => {
+    if(w.x0 < dataCols[0].left) return 'num';
+    let f = dataCols[0].f;
+    for(const c of dataCols){ if(w.x0 >= c.left) f = c.f; else break; }
+    if(f==='name' && w.x0 >= nameEnd) return 'icon';
+    return f;
+  };
+  const body = W.filter(w=>w.y0 > chev.y1 - 2 && /[A-Za-z0-9]/.test(w.t) && !(/^[Tt]{2,4}$/.test(w.t.trim())));
+  body.forEach(w=>w.col = colOf(w));
+
+  const isNum = w => w.col==='num' && /^\d{1,2}$/.test(w.t.trim());
+  const isSA  = w => w.col==='sexAge' && /^[HMF]\d{1,2}$/i.test(w.t.trim());
+  const cand = body.filter(w=>isNum(w)||isSA(w)).sort((a,b)=>a.y0-b.y0);
+  if(!cand.length) return null;
+  const gaps = list => median(list.slice(1).map((w,i)=>w.y0-list[i].y0).filter(d=>d>0));
+  let pitch = gaps(body.filter(isNum).sort((a,b)=>a.y0-b.y0)) || gaps(body.filter(isSA).sort((a,b)=>a.y0-b.y0)) || chev.h*4.3;
+  const anchors = [];
+  for(const w of cand){
+    const last = anchors[anchors.length-1];
+    if(last && w.y0-last.y < 0.45*pitch){ last.ys.push(w.y0); last.y = median(last.ys); } else anchors.push({y:w.y0, ys:[w.y0]});
+  }
+  const groupsRows = anchors.map(()=>[]);
+  for(const w of body){
+    if(w.col==='icon') continue;
+    let idx = -1;
+    for(let i=0;i<anchors.length;i++){ if(w.y0 >= anchors[i].y - 0.35*pitch) idx = i; else break; }
+    if(idx<0) continue;
+    if(w.y0 > anchors[idx].y + (idx===anchors.length-1 ? 0.9 : 1.2)*pitch) continue;
+    groupsRows[idx].push(w);
+  }
+  const rows = [], rowAnchor = []; let prev = 0;
+  const FIELDS = ['num','sexAge','draw','weight','jockey','trainer','value','earnings','distance','shoeing','record','form','odds'];
+  groupsRows.forEach((ws, ai)=>{
+    ws.sort((a,b)=> Math.abs(a.y0-b.y0)>0.3*pitch ? a.y0-b.y0 : a.x0-b.x0);
+    const f = {};
+    FIELDS.forEach(k=>{ f[k] = ws.filter(w=>w.col===k).map(w=>w.t.trim()).join(['form','jockey','trainer'].includes(k)?' ':''); });
+    let nameWords = ws.filter(w=>w.col==='name');
+    if(disc==='trot'){
+      const sh = nameWords.filter(w=>SHOE.test(w.t.trim())).map(w=>w.t.trim());
+      if(sh.length){ f.shoeing = (f.shoeing?f.shoeing+' ':'')+sh.join(' '); nameWords = nameWords.filter(w=>!SHOE.test(w.t.trim())); }
+    }
+    f.name = nameWords.filter(w=>{
+      const t = w.t.trim();
+      if(/^\(.*\)$/.test(t) || /^[Il|1]{1,3}$/.test(t) || !/[A-Za-zÀ-ÿ]/.test(t)) return false;
+      if(/^[a-zà-ÿ]/.test(t) && t.length<=3 && w.c<60) return false;          // bruit des icônes
+      if(/^[a-zà-ÿ]{1,2}$/.test(t) && !PARTICLES.includes(t)) return false;
+      return true;
+    }).map(w=>w.t.trim()).join(' ').replace(/^l(?=[a-z]{3,})/,'I');
+    const r = buildRow(f, disc, prev);
+    prev = Number(r.num) || prev+1;
+    if(r.name || r.sexAge){ rows.push(r); rowAnchor.push(ai); }
+  });
+  const fcol = cols.find(c=>c.f==='form');
+  const meta = fcol ? {formLeft:fcol.left, anchors:anchors.map(a=>a.y), pitch, rowAnchor} : null;
+  return rows.length ? {disc, rows, meta} : null;
+}
+
+/* ---- seconde lecture dédiée à la colonne Musique ---- */
+function countForm(f){ return (String(f||'').match(/(?:\d{1,2}|[DATR])[a-z]/g)||[]).length; }
+function refineForm(res, words2){
+  if(!res || !res.meta) return 0;
+  const {anchors, pitch, rowAnchor} = res.meta;
+  const per = anchors.map(()=>[]);
+  for(const w of words2){
+    if(!/[A-Za-z0-9]/.test(w.t)) continue;
+    let idx = -1;
+    for(let i=0;i<anchors.length;i++){ if(w.y0 >= anchors[i] - 0.35*pitch) idx = i; else break; }
+    if(idx<0 || w.y0 > anchors[idx] + (idx===anchors.length-1 ? 0.9 : 1.2)*pitch) continue;
+    per[idx].push(w);
+  }
+  let better = 0;
+  res.rows.forEach((r,i)=>{
+    const ws = per[rowAnchor[i]] || [];
+    ws.sort((a,b)=> Math.abs(a.y0-b.y0)>0.3*pitch ? a.y0-b.y0 : a.x0-b.x0);
+    const f2 = formFromWords(ws.map(w=>w.t.trim()).join(' '), res.disc);
+    if(countForm(f2) > countForm(r.form)){ r.form = f2; better++; }
+  });
+  return better;
+}
+
+/* ---- texte copié-collé depuis le site (colonnes séparées par des tabulations) ---- */
+function parseHeaderTabs(text, forced){
+  const lines = text.split(/\r?\n/).filter(l=>l.trim());
+  let hi = -1, map = null;
+  for(let i=0;i<Math.min(lines.length,6);i++){
+    const mp = lines[i].split('\t').map(c=>headerField(normW(c.trim())));
+    if(mp.filter(Boolean).length>=3 && mp.includes('name')){ hi=i; map=mp; break; }
+  }
+  if(hi<0) return null;
+  const driverHeader = lines[hi].split('\t').some(c=>/^drive/.test(normW(c)));
+  const disc = forced || detectDisc(map.filter(Boolean), driverHeader);
+  const rows = []; let prev = 0;
+  for(const line of lines.slice(hi+1)){
+    const cells = line.split('\t').map(c=>c.trim());
+    const f = {};
+    map.forEach((k,j)=>{ if(k && f[k]==null) f[k] = cells[j]||''; });
+    if(!/^\d{1,2}$/.test(String(f.num||''))) continue;
+    const r = buildRow(f, disc, prev); prev = Number(r.num)||prev+1; rows.push(r);
+  }
+  return rows.length ? {disc, rows} : null;
+}
+
+/* ---- ancienne lecture ligne par ligne (secours, Plat uniquement) ---- */
+const INIT = /^(?:[A-Z][a-z]{0,2}\.(?:-[A-Z][a-z]?\.)?|Mlle|Mme|M\.)$/;
+function splitPeople(txt){
+  txt = txt.replace(/\s*\([^)]*$/,'').replace(/[|_]/g,' ').replace(/\s+/g,' ').trim();
+  const t = txt.split(' '); let cut = -1;
+  for(let i=1;i<t.length;i++){ if(INIT.test(t[i])){ cut=i; break; } }
+  if(cut<0) return [txt,''];
+  if(cut===t.length-1 && t.length>=4) cut = 2;
+  return [t.slice(0,cut).join(' '), t.slice(cut).join(' ')];
+}
+function parseSpaced(line){
+  line = line.replace(/[|]/g,' ').replace(/\s+/g,' ').trim();
+  const m = line.match(/^(\d{1,2})\s+(.+?)\s+([HMF]\d{1,2})\s+(\d{1,2})\s+(\d{2}(?:[.,]\d)?)\s+(.*)$/);
+  if(!m) return null;
+  const [,n,name,sa,draw,weight,rest] = m;
+  let people = rest, tail = '';
+  const g = rest.match(/(\d{1,3}(?:[ .]\d{3})+)\s*\S?\s/);
+  if(g){ people = rest.slice(0,g.index); tail = rest.slice(g.index+g[0].length); }
+  const vh = tail.match(/^(\d{2}(?:[.,]\d)?)(?=\s|$)/);
+  const [jockey,trainer] = splitPeople(people);
+  return {num:n, name:cleanName(name), sexAge:sa, draw, weight:num(weight), jockey:fixInitials(jockey), trainer:fixInitials(trainer),
+          value:fixValue(vh?vh[1]:''), form:formFromWords(vh?tail.slice(vh[0].length):tail,'plat'), oddsPmu:'', oddsGb:'', nonRunner:false};
+}
+function parseLegacy(text){
+  const out = []; let last = null;
+  for(const raw of text.split(/\r?\n/)){
+    const line = raw.trim(); if(!line) continue;
+    const r = parseSpaced(line);
+    if(r){ out.push(r); last = r; continue; }
+    if(last){
+      const f = formFromWords(line,'plat');
+      if(f && line.replace(/\(\d+\)/g,'').replace(/\d{1,2}[pshcmPSHCM]/g,'').trim().length<4) last.form += f;
+    }
+  }
+  return out.length ? {disc:'plat', rows:out} : null;
+}
+function parseAnyText(text, forced){
+  const r = parseHeaderTabs(text, forced);
+  if(r) return r;
+  if(forced==='trot') return null;
+  return parseLegacy(text);
+}
+/*PARSE-END*/
+
+/* ---------------- Interface ---------------- */
+const $ = id => document.getElementById(id);
+const status = t => $('status').textContent = t;
+let rows = [], disc = 'plat', imageFile = null, lastWords = null, lastText = '', lastPaste = null;
+const forced = () => $('disc').value==='auto' ? null : $('disc').value;
+const CLS = {num:'s',name:'l',draw:'s',sexAge:'s',weight:'s',jockey:'l',driver:'l',trainer:'l',form:'xl',value:'s',oddsPmu:'s',oddsGb:'s',shoeing:'s',distance:'s',record:'m',earnings:'m'};
+
+function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+function render(){
+  const keys = SCHEMA[disc].keys;
+  $('thead').innerHTML = '<tr>'+keys.map(k=>'<th>'+LABELS[k]+'</th>').join('')+'<th>NP</th><th></th></tr>';
+  $('body').innerHTML = rows.map((r,i)=>
+    '<tr class="'+(r.nonRunner?'nr':'')+'">'+
+    keys.map(f=>'<td><input type="text" class="'+CLS[f]+'" data-i="'+i+'" data-f="'+f+'" value="'+esc(r[f])+'"></td>').join('')+
+    '<td><input type="checkbox" data-i="'+i+'" data-f="nonRunner" '+(r.nonRunner?'checked':'')+'></td>'+
+    '<td><button data-del="'+i+'" class="red" style="padding:4px 9px">✕</button></td></tr>'
+  ).join('');
+  $('count').textContent = rows.length ? rows.length+' partant(s) • '+SCHEMA[disc].label : 'Tableau vide';
+  const p = $('detected'); p.textContent = SCHEMA[disc].label; p.classList.toggle('hide', !rows.length);
+  checks();
+}
+function checks(){
+  const w = [];
+  rows.forEach(r=>{
+    const miss = [];
+    if(!r.name) miss.push('nom'); if(!r.sexAge) miss.push('sexe/âge');
+    const nf = (String(r.form||'').match(/(?:\d{1,2}|[DATR])[a-z]/g)||[]).length;
+    if(!r.form) miss.push('musique'); else if(nf<6) miss.push('musique courte ('+nf+' résultats)');
+    if(disc==='plat'){
+      const wt = parseFloat(r.weight), vl = parseFloat(r.value);
+      if(!r.weight) miss.push('poids'); else if(wt<40 || wt>75) miss.push('poids '+r.weight+' douteux');
+      if(r.value && (vl<15 || vl>80)) miss.push('valeur '+r.value+' douteuse');
+      if(!r.draw) miss.push('corde');
+    } else {
+      const d = +r.distance;
+      if(!r.distance) miss.push('distance'); else if(d<1600 || d>4300) miss.push('distance '+r.distance+' douteuse');
+      if(!r.driver) miss.push('driver');
+      if(!r.earnings) miss.push('gains');
+    }
+    if(miss.length) w.push('N° '+(r.num||'?')+' : '+miss.join(', ')+' à vérifier');
+  });
+  const nums = rows.map(r=>+r.num).filter(Boolean).sort((a,b)=>a-b);
+  for(let i=1;i<nums.length;i++) if(nums[i]-nums[i-1]>1) w.push('Numéro(s) manquant(s) entre '+nums[i-1]+' et '+nums[i]);
+  const box = $('warn');
+  box.classList.toggle('hide', !w.length);
+  box.innerHTML = w.length ? '<b>À vérifier :</b><br>'+w.slice(0,10).map(esc).join('<br>')+(w.length>10?'<br>…':'') : '';
+}
+function apply(res){ rows = res.rows; disc = res.disc; render(); }
+
+$('body').addEventListener('input', e=>{
+  const t = e.target, i = t.dataset.i, f = t.dataset.f;
+  if(i==null) return;
+  if(f==='nonRunner'){ rows[i].nonRunner = t.checked; t.closest('tr').classList.toggle('nr',t.checked); }
+  else rows[i][f] = t.value;
+  checks();
+});
+$('body').addEventListener('click', e=>{
+  const d = e.target.dataset.del;
+  if(d!=null){ rows.splice(+d,1); render(); }
+});
+$('btnAdd').onclick = ()=>{
+  const n = rows.length ? (Math.max(...rows.map(r=>+r.num||0))+1) : 1;
+  const r = {nonRunner:false}; SCHEMA[disc].keys.forEach(k=>r[k]=''); r.num = String(n);
+  rows.push(r); render();
+};
+$('btnClear').onclick = ()=>{ if(!rows.length || confirm('Vider le tableau ?')){ rows=[]; render(); } };
+
+/* ---------------- Export CSV ---------------- */
+function q(v){ v = String(v??''); return /[;"\n\r]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; }
+function buildCsv(){
+  const head = SCHEMA[disc].keys.concat(['nonRunner']);
+  const lines = [head.join(';')].concat(rows.map(r=>head.map(k=>q(k==='nonRunner' ? (r.nonRunner?'true':'false') : r[k])).join(';')));
+  return lines.join('\r\n')+'\r\n';
+}
+$('btnCsv').onclick = ()=>{
+  if(!rows.length){ alert('Le tableau est vide.'); return; }
+  const blob = new Blob(['\ufeff'+buildCsv()],{type:'text/csv;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = SCHEMA[disc].file;
+  document.body.appendChild(a); a.click(); a.remove();
+};
+$('btnCopy').onclick = async ()=>{
+  if(!rows.length){ alert('Le tableau est vide.'); return; }
+  try{ await navigator.clipboard.writeText(buildCsv()); status('CSV copié dans le presse-papiers.'); }
+  catch(e){ const t=document.createElement('textarea'); t.value=buildCsv(); document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); status('CSV copié.'); }
+};
+
+/* ---------------- OCR ---------------- */
+function loadImage(file){
+  return new Promise((res,rej)=>{
+    const img = new Image();
+    img.onload = ()=>res(img); img.onerror = ()=>rej(new Error('Image illisible.'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function prepare(file){
+  const img = await loadImage(file);
+  const scale = Math.min(3, Math.max(1.5, 3000/img.width));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width*scale); c.height = Math.round(img.height*scale);
+  const x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.filter = 'grayscale(1) contrast(1.35)';
+  x.drawImage(img,0,0,c.width,c.height);
+  return c;
+}
+function readResult(){
+  const f = forced();
+  let res = lastWords ? parseWords(lastWords, f) : null, mode = 'colonnes';
+  if(!res || res.rows.length<2){
+    res = (f==='trot') ? null : parseLegacy(lastText);
+    mode = 'texte';
+  }
+  return {res, mode};
+}
+async function readImage(){
+  if(!imageFile) return;
+  if(typeof Tesseract === 'undefined'){
+    status('Le moteur OCR n’a pas pu se charger. Vérifiez la connexion Internet, puis rechargez la page.');
+    return;
+  }
+  $('btnRead').disabled = true; $('bar').style.display='block'; $('bar').value = 0;
+  try{
+    status('Préparation de l’image…');
+    const canvas = await prepare(imageFile);
+    const worker = await Tesseract.createWorker('eng', 1, {
+      logger: m => { if(m.status==='recognizing text'){ $('bar').value = m.progress; status('Lecture du texte… '+Math.round(m.progress*100)+' %'); }
+                     else status('Chargement du moteur OCR (première fois : nécessite Internet)…'); }
+    });
+    await worker.setParameters({ tessedit_pageseg_mode:'6', preserve_interword_spaces:'1' });
+    const { data } = await worker.recognize(canvas);
+    $('raw').value = data.text;
+    let words = data.words;
+    if(!words || !words.length){
+      words = [];
+      (data.blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>(l.words||[]).forEach(w=>words.push(w)))));
+    }
+    lastWords = words.map(w=>({t:w.text, x0:w.bbox.x0, y0:w.bbox.y0, x1:w.bbox.x1, y1:w.bbox.y1, c:w.confidence}));
+    lastText = data.text; lastPaste = null;
+    const {res, mode} = readResult();
+    // seconde lecture : uniquement la colonne Musique (plus fiable que la lecture du tableau entier)
+    if(res && res.meta && mode==='colonnes'){
+      try{
+        status('Seconde lecture de la colonne Musique…');
+        const m = res.meta;
+        const x0 = Math.max(0, Math.floor(m.formLeft-10));
+        const y0 = Math.max(0, Math.floor(m.anchors[0]-0.5*m.pitch));
+        const y1 = Math.min(canvas.height, Math.ceil(m.anchors[m.anchors.length-1]+1.1*m.pitch));
+        const crop = document.createElement('canvas');
+        crop.width = canvas.width-x0; crop.height = y1-y0;
+        crop.getContext('2d').drawImage(canvas, x0, y0, crop.width, crop.height, 0, 0, crop.width, crop.height);
+        const r2 = await worker.recognize(crop);
+        let w2 = r2.data.words;
+        if(!w2 || !w2.length){ w2 = []; (r2.data.blocks||[]).forEach(b=>(b.paragraphs||[]).forEach(p=>(p.lines||[]).forEach(l=>(l.words||[]).forEach(w=>w2.push(w))))); }
+        refineForm(res, w2.map(w=>({t:w.text, x0:w.bbox.x0+x0, y0:w.bbox.y0+y0})));
+      }catch(e){ /* on garde la première lecture */ }
+    }
+    await worker.terminate();
+    if(!res || !res.rows.length){
+      status(forced()==='trot'
+        ? 'Colonnes non reconnues. Les titres du tableau (Cheval, Driver, Entraîneur…) doivent être visibles sur la capture.'
+        : 'Aucun partant reconnu. Essayez une capture plus nette, avec la ligne de titres, ou collez le texte du tableau.');
+    } else {
+      apply(res);
+      status(res.rows.length+' partant(s) lus • '+SCHEMA[res.disc].label+(mode==='texte'?' (titres de colonnes non repérés : lecture simplifiée, vérifiez bien)':'')+'. Vérifiez le tableau ci-dessous.');
+      $('body').scrollIntoView({behavior:'smooth',block:'center'});
+    }
+  }catch(e){
+    status('Erreur : '+e.message);
+  }finally{
+    $('btnRead').disabled = !imageFile; $('bar').style.display='none';
+  }
+}
+
+/* ---------------- Image / collage / discipline ---------------- */
+function setFile(f){
+  if(!f || !/^image\//.test(f.type)){ status('Choisissez un fichier image.'); return; }
+  imageFile = f;
+  const p = $('preview'); p.src = URL.createObjectURL(f); p.style.display='block';
+  $('btnRead').disabled = false; status('Image prête. Touchez « Lire la capture ».');
+}
+$('drop').addEventListener('click', ()=>$('file').click());
+$('file').addEventListener('change', e=>setFile(e.target.files[0]));
+['dragover','dragenter'].forEach(ev=>$('drop').addEventListener(ev,e=>{e.preventDefault();$('drop').classList.add('over');}));
+['dragleave','drop'].forEach(ev=>$('drop').addEventListener(ev,e=>{e.preventDefault();$('drop').classList.remove('over');}));
+$('drop').addEventListener('drop', e=>setFile(e.dataTransfer.files[0]));
+document.addEventListener('paste', e=>{
+  const it = [...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));
+  if(it) setFile(it.getAsFile());
+});
+$('btnRead').onclick = readImage;
+$('btnPaste').onclick = ()=>{
+  const text = $('paste').value;
+  const res = parseAnyText(text, forced());
+  if(!res){ status('Aucun partant reconnu dans le texte collé (incluez la ligne de titres du tableau).'); return; }
+  lastPaste = text; lastWords = null;
+  apply(res); status(res.rows.length+' partant(s) lus • '+SCHEMA[res.disc].label+'. Vérifiez le tableau.');
+};
+$('disc').onchange = ()=>{
+  const f = forced();
+  let res = null;
+  if(lastWords) res = readResult().res;
+  else if(lastPaste) res = parseAnyText(lastPaste, f);
+  if(res && res.rows.length){ apply(res); status('Relu en mode '+SCHEMA[res.disc].label+'.'); }
+  else if(f && f!==disc){
+    if(!rows.length || confirm('Changer de discipline vide le tableau actuel. Continuer ?')){ disc = f; rows = []; render(); }
+    else $('disc').value = 'auto';
+  }
+};
+render();
+</script>
+</body>
+</html>
